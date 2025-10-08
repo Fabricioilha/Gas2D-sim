@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Simulação — Gás Ideal 2D (Responsivo)</title>
+  <style>
+    :root {
+      --bg: #0b1020; --panel: #121a33; --ink: #e8eefc; --muted:#aab6de; --accent:#7aa2ff; --hot:#ff6a00;
+      --ok:#2ecc71; --warn:#ffb703; --danger:#ff4757; --grid:#1c2547;
+      --gap: clamp(10px, 2vw, 16px);
+      --radius: 14px;
+      --text: clamp(14px, 1.4vw, 16px);
+      --h1: clamp(17px, 1.8vw, 20px);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial}
+    body{font-size:var(--text);}
+    h1{font-size:var(--h1);margin:0 0 .25rem 0;}
+
+    /* --- Layout principal --- */
+    .app{
+      display:grid;
+      grid-template-columns: minmax(260px, 380px) 1fr;
+      gap: var(--gap);
+      min-height: 100vh;
+      padding: var(--gap);
+      align-items:start;
+    }
+    .panel{background:var(--panel);border:1px solid #1e2a55;border-radius:var(--radius);box-shadow:0 10px 30px rgba(0,0,0,.35);}
+    .left{display:flex;flex-direction:column;gap: var(--gap)}
+    .group{padding: clamp(10px, 1.4vw, 16px)}
+    .row{display:grid;grid-template-columns: 1fr minmax(140px, 180px);gap:10px;align-items:center;margin:10px 0}
+    label{color:var(--muted);font-size:0.95em;line-height:1.2}
+    input[type="number"],input[type="range"],select, input[type="text"]{width:100%;background:#0f1630;color:var(--ink);border:1px solid #1e2a55;border-radius:10px;padding:8px}
+    input[type="range"]{accent-color:var(--accent)}
+    .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+    button{background:#18224a;color:var(--ink);border:1px solid #22306a;border-radius:12px;padding:8px 12px;cursor:pointer;transition:transform .14s ease, box-shadow .14s ease, filter .12s ease}
+    button:hover{transform:translateY(-3px) scale(1.02);box-shadow:0 8px 20px rgba(0,0,0,0.45);filter:brightness(1.08)}
+    button:active{transform:translateY(-1px) scale(1.01)}
+    button.primary{background:linear-gradient(180deg,#213276,#162656);border-color:#2b3d8b}
+    .hint{font-size:.9em;color:var(--muted)}
+
+    /* --- Coluna direita (simulação + gráficos) --- */
+    .right{
+      display:grid;
+      grid-template-rows: minmax(300px, 45vh) auto;
+      gap: var(--gap);
+      min-height: 0;
+    }
+    .simwrap{position:relative; display:block; border-radius:var(--radius); overflow:hidden}
+    /* A altura do canvas é guiada pela linha do grid (vh), preservando proporção mínima em telas estreitas */
+    .simwrap{aspect-ratio:auto;}
+    #simCanvas{width:100%;height:100%;display:block}
+    .legend{position:absolute;left:10px;top:10px;background:rgba(10,15,30,.7);padding:8px 10px;border-radius:10px;border:1px solid #2a356a;font-size:.9em}
+    .legend b{color:#fff}
+
+    .charts{
+      display:grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: var(--gap);
+      padding: clamp(8px, 1vw, 16px);
+    }
+  /* Each chart gets a fixed-height box; canvas will fill it. Prevents Chart.js resizing loop */
+  .chartbox{height: clamp(220px, 28vh, 320px); min-height: 200px; position:relative}
+  .chartbox canvas{width:100% !important; height:100% !important; display:block}
+    .chartwrap{display:flex;flex-direction:column;gap:8px;min-width:0}
+    .chart-desc{color:var(--muted);font-size:.9em}
+
+    .bar{height:6px;background:linear-gradient(90deg,#1b2550,#20306b);border-radius:999px;overflow:hidden;margin-top:8px}
+    .bar>span{display:block;height:100%;background:linear-gradient(90deg,#4f7cff,#7aa2ff);width:0%}
+    .hotbar{height:8px;background:linear-gradient(90deg,#160b00,#2c1400);border-radius:999px;overflow:hidden;margin:8px 0}
+    .hotbar>span{display:block;height:100%;background:linear-gradient(90deg,#ff8a00,#ff6a00);width:0%}
+
+    .footer{padding:10px 14px;border-top:1px solid #1e2a55;color:var(--muted);font-size:.9em}
+    canvas{background:linear-gradient(#0c1230,#0a0f24)}
+
+    .watermark{position:absolute;right:10px;bottom:8px;color:rgba(255,255,255,0.12);font-size:13px;font-weight:600;pointer-events:none}
+    .collapsible{background:transparent;border:1px dashed rgba(255,255,255,0.08);padding:8px;border-radius:8px}
+    .collapsible .title{cursor:pointer;color:var(--accent);font-weight:600}
+    .collapsible .content{max-height:0;overflow:hidden;transition:max-height .28s ease;padding-top:0}
+    .collapsible.open .content{max-height:400px;padding-top:8px}
+
+    /* --- Responsividade para telas estreitas --- */
+    @media (max-width: 980px){
+      .app{grid-template-columns: 1fr; padding: clamp(8px, 2vw, 14px)}
+      .left{order:2; position:relative}
+      .right{order:1; grid-template-rows: minmax(260px, 38vh) auto}
+      .row{grid-template-columns: 1fr}
+      .simwrap{aspect-ratio: 16/11;} /* garante uma proporção estável no mobile */
+      .panel{border-radius: 12px}
+      .charts{grid-template-columns: 1fr}
+    }
+
+    @media (max-width: 520px){
+      .btns{gap:6px}
+      button{padding:8px 10px;font-size:0.95em}
+      .chartbox{height: clamp(200px, 28vh, 280px)}
+    }
+
+    /* Acessibilidade de movimento reduzido */
+    @media (prefers-reduced-motion: reduce) {
+      *{transition: none !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important;}
+      button:hover{transform:none; box-shadow:none; filter:none}
+    }
+  </style>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="app">
+  <!-- Controls -->
+  <div class="left">
+    <div class="panel group">
+      <h1>Parâmetros do Sistema</h1>
+      <div class="row">
+        <label>Quantidade de partículas (N)</label>
+        <input id="inN" type="number" min="10" max="2000" step="10" value="300" />
+      </div>
+      <div class="row">
+        <label>Massa m (u.a.)</label>
+        <input id="inM" type="number" min="0.01" step="0.01" value="1" />
+      </div>
+      <div class="row">
+        <label>Const. de Boltzmann k<sub>B</sub> (u.a.)</label>
+        <input id="inKB" type="number" min="0.001" step="0.001" value="1" />
+      </div>
+      <div class="row">
+        <label>Temperatura inicial T<sub>0</sub> (u.a.)</label>
+        <input id="inT0" type="number" min="0.01" step="0.01" value="1.0" />
+      </div>
+      <div class="row">
+        <label>Temperatura da base T<sub>fonte</sub> (u.a.)</label>
+        <input id="inTsrc" type="number" min="0.01" step="0.01" value="3.0" />
+      </div>
+      <div class="row">
+        <label>Unidades — Temperatura</label>
+        <select id="inTempUnit">
+          <option value="adim">u.a.</option>
+          <option value="K">K</option>
+          <option value="C">°C</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Escala: 1 u.a. = ? K</label>
+        <input id="inTempScale" type="number" step="0.01" value="1.0" />
+      </div>
+      <div class="row">
+        <label>Δt (passo de tempo, s)</label>
+        <input id="inDt" type="number" min="0.0001" step="0.0001" value="0.002" />
+      </div>
+      <div class="row">
+        <label>Velocidade da simulação</label>
+        <input id="inSpeed" type="range" min="0.25" max="5" step="0.25" value="1" />
+      </div>
+      <div class="row">
+        <label>Unidades — Velocidade</label>
+        <select id="inVelUnit">
+          <option value="adim">u.a.</option>
+          <option value="mps">m/s</option>
+          <option value="cmps">cm/s</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Largura do recipiente (fração da largura da área)</label>
+        <input id="inWidthFrac" type="number" step="0.01" min="0.2" max="1.0" value="0.9" />
+      </div>
+      <div class="row">
+        <label>Altura do recipiente (fração da altura da área)</label>
+        <input id="inHeightFrac" type="number" step="0.01" min="0.2" max="0.9" value="0.7" />
+      </div>
+      <div class="row">
+        <label>Coef. de acomodação (0 = especular, 1 = difusa)</label>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input id="inAcc" type="range" min="0" max="1" step="0.01" value="1" style="flex:1" />
+          <input id="inAccVal" type="text" value="1.00" style="width:60px;text-align:center" readonly />
+        </div>
+      </div>
+      
+      <div class="btns">
+        <button id="btnStart" class="primary">▶️ Iniciar</button>
+        <button id="btnPause">⏸️ Pausar</button>
+        <button id="btnReset">🔁 Reiniciar</button>
+        <button id="btnRandomize">🎲 Reamostrar Velocidades</button>
+      </div>
+      <div class="hint">Colisões elásticas nas paredes laterais e topo; <b>parede inferior = fonte térmica externa</b>. Reamostramos a componente normal (y) segundo Maxwell–Boltzmann e aplicamos um leve espalhamento na tangencial (x).</div>
+      <div class="bar"><span id="barFPS"></span></div>
+    </div>
+
+    <div class="panel group">
+      <h1>Medidas em tempo real</h1>
+      <div class="row">
+        <label>Temperatura efetiva T<sub>ef</sub> (eq. 2.7)</label>
+        <input id="outTeff" type="text" readonly />
+      </div>
+      <div class="row">
+        <label>|V<sub>CM</sub>| (módulo)</label>
+        <input id="outVcm" type="text" readonly />
+      </div>
+      <div class="row">
+        <label>Energia cinética total</label>
+        <input id="outE" type="text" readonly />
+      </div>
+      <div class="hotbar"><span id="barHeat"></span></div>
+      <div class="hint">A barra laranja indica a fração média de colisões com a base quente nos últimos 2 s.</div>
+    </div>
+
+    <div class="panel footer">
+      Controles: <b>Espaço</b> — Iniciar/Pausar • <b>R</b> — Reiniciar • <b>H</b> — Reamostrar na base.<br>
+      <small>Desenvolvido por <b>Fabricio Nascimento</b></small>
+    </div>
+  </div>
+
+  <!-- Right side: Simulation + Charts -->
+  <div class="right">
+    <div class="panel simwrap">
+      <div class="legend" id="legend"></div>
+      <canvas id="simCanvas"></canvas>
+      <div class="watermark">Fabricio Nascimento</div>
+    </div>
+
+    <div class="panel charts">
+      <div class="chartwrap">
+        <div class="chartbox"><canvas id="chartTemp"></canvas></div>
+        <div class="chart-desc">Temperatura efetiva T<sub>ef</sub> em tempo real.</div>
+        <div class="collapsible" id="coll-temp">
+          <div class="title">Ver construção matemática ↓</div>
+          <div class="content">
+            <p><b>Definição física</b>: a temperatura efetiva T<sub>ef</sub> é obtida a partir da energia cinética média das partículas. Em 2D, cada partícula tem duas componentes de velocidade (x e y), e a relação usada é a forma discreta da equipartição:</p>
+            <p style="margin:.25rem 0">\(T_{ef} = \dfrac{m}{2 k_B N} \sum_{i=1}^N (v_{x,i}^2 + v_{y,i}^2)\).</p>
+            <p><b>O que o gráfico mostra</b>: a evolução temporal de T<sub>ef</sub>. Flutuações curtas são esperadas por causa do número finito de partículas; uma tendência de subida ou descida sustentada indica ganho/perda líquida de energia (por exemplo, pela base quente).</p>
+            <p><b>Dicas de interpretação</b>: convergência para o valor da fonte térmica requer troca suficiente de energia entre partículas (colisões internas) ou tempo suficientemente longo; valores médios têm incerteza ~1/√N. Use a escala de unidades (u.a./K/°C) para comparar com unidades experimentais.</p>
+          </div>
+        </div>
+      </div>
+      <div class="chartwrap">
+        <div class="chartbox"><canvas id="chartVcm"></canvas></div>
+        <div class="chart-desc">Módulo da velocidade do centro de massa |V<sub>CM</sub>|.</div>
+        <div class="collapsible" id="coll-vcm">
+          <div class="title">Ver construção matemática ↓</div>
+          <div class="content">
+            <p><b>Definição</b>: a velocidade do centro de massa é a média vetorial das velocidades das partículas</p>
+            <p style="margin:.25rem 0">\(\mathbf{V}_{CM} = \dfrac{1}{N} \sum_{i=1}^N \mathbf{v}_i,\quad |V_{CM}| = \left|\dfrac{1}{N}\sum_i \mathbf{v}_i\right|.\)</p>
+            <p><b>O que o gráfico mostra</b>: o módulo |V<sub>CM</sub>| ao longo do tempo. Para um gás isolado e isotrópico sem forças externas preferenciais espera‑se |V<sub>CM</sub>| ≈ 0 (apenas pequenas flutuações). Um |V<sub>CM</sub>| persistente indica momento líquido (por exemplo, efeito de assimetria nas colisões com a base ou erro numérico).</p>
+            <p><b>Dicas</b>: se observar um aumento sistemático de |V<sub>CM</sub>| investigue condições de contorno (assimetria na reamostragem da base) e verifique se o passo de tempo é adequado.</p>
+          </div>
+        </div>
+      </div>
+      <div class="chartwrap">
+        <div class="chartbox"><canvas id="chartHist"></canvas></div>
+        <div class="chart-desc">Histograma da magnitude |v| das velocidades individuais.</div>
+        <div class="collapsible" id="coll-hist">
+          <div class="title">Ver construção matemática ↓</div>
+          <div class="content">
+            <p><b>Contexto teórico</b>: se as componentes de velocidade v<sub>x</sub> e v<sub>y</sub> são independentes e gaussianas com média zero e variância σ², então a magnitude da velocidade |v| segue uma distribuição de Rayleigh:</p>
+            <p style="margin:.25rem 0">\(f(v) = \dfrac{v}{\sigma^2} e^{-v^2/(2\sigma^2)},\quad v\ge 0.\)</p>
+            <p><b>Relação com a temperatura</b>: a variância está ligada à temperatura por σ² = k<sub>B</sub> T / m. Assim a forma do histograma reflete a temperatura local do gás.</p>
+            <p><b>O que o histograma mostra</b>: a distribuição empírica de |v| entre as partículas. Em regime estacionário e distante das paredes espera‑se aproximação à Rayleigh; perto da base quente ou com acomodação parcial pode aparecer uma cauda de altas velocidades ou desvios da forma teórica.</p>
+            <p><b>Dica prática</b>: use bins suficientes e janelas temporais maiores para reduzir ruído estatístico; comparar com a curva Rayleigh teórica ajuda a ver não‑equilíbrios locais.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========================= Utilidades Numéricas =========================
+const randn = (() => { // Box–Muller
+  let spare, hasSpare=false;
+  return () => {
+    if (hasSpare){ hasSpare=false; return spare; }
+    let u=0, v=0; while(u===0) u=Math.random(); while(v===0) v=Math.random();
+    const mag = Math.sqrt(-2*Math.log(u));
+    const z0 = mag * Math.cos(2*Math.PI*v);
+    const z1 = mag * Math.sin(2*Math.PI*v);
+    spare = z1; hasSpare=true; return z0;
+  };
+})();
+
+function sampleGaussian(mu, sigma){ return mu + sigma * randn(); }
+
+// ========================= Sistema Físico =========================
+class Gas2D {
+  constructor({N=300, Lx=1, Ly=1, m=1, kB=1, T0=1, Tsrc=3, dt=0.002}){
+    Object.assign(this, {N, Lx, Ly, m, kB, dt});
+    this.Tsrc = Tsrc;
+    this.x = new Float32Array(N);
+    this.y = new Float32Array(N);
+    this.vx = new Float32Array(N);
+    this.vy = new Float32Array(N);
+    this.time = 0;
+    this.heatHitsWindow = [];
+
+    const pad = 0.02;
+    for (let i=0;i<N;i++){
+      this.x[i] = pad + (1-2*pad)*Math.random();
+      this.y[i] = pad + (1-2*pad)*Math.random();
+    }
+    this.resetVelocitiesMB(T0);
+  }
+
+  resetVelocitiesMB(T){
+    const sigma = Math.sqrt(this.kB*T/this.m);
+    for (let i=0;i<this.N;i++){
+      this.vx[i] = sampleGaussian(0, sigma);
+      this.vy[i] = sampleGaussian(0, sigma);
+    }
+  }
+
+  collideWalls(i){
+    if (this.x[i] < 0){ this.x[i] = -this.x[i]; this.vx[i] *= -1; }
+    if (this.x[i] > this.Lx){ this.x[i] = 2*this.Lx - this.x[i]; this.vx[i] *= -1; }
+    if (this.y[i] > this.Ly){ this.y[i] = 2*this.Ly - this.y[i]; this.vy[i] *= -1; }
+
+    if (this.y[i] < 0){
+        this.y[i] = -this.y[i];
+        const sigma = Math.sqrt(this.kB*this.Tsrc/this.m);
+        // Acomodação: com probabilidade acc fazemos reflexão difusa (reamostragem completa),
+        // caso contrário fazemos reflexão especular (inverte normal, tangencial preservada)
+        const acc = (typeof inAcc !== 'undefined') ? Math.min(1, Math.max(0, parseFloat(inAcc.value) || 1)) : 1;
+        if (Math.random() < acc){
+          // DIFUSA: vy amostrado segundo distribuição de fluxo (Rayleigh para vy>0), vx ~ N(0,sigma)
+          this.vy[i] = sigma * Math.sqrt(-2 * Math.log(Math.random()));
+          this.vx[i] = sampleGaussian(0, sigma);
+        } else {
+          // ESPECULAR: refletir normal (inverter vy) e conservar vx (ou levemente perturbado)
+          this.vy[i] = -this.vy[i];
+          // opcional: pequeno ruído tangencial para modelar imperfeições
+          this.vx[i] += sampleGaussian(0, sigma * 0.02);
+        }
+        this.heatHitsWindow.push(performance.now()/1000);
+    }
+  }
+
+  step(dt){
+    for (let i=0;i<this.N;i++){
+      this.x[i] += this.vx[i]*dt;
+      this.y[i] += this.vy[i]*dt;
+      this.collideWalls(i);
+    }
+    this.time += dt;
+  }
+
+  temperatureEffective(){
+    let s=0;
+    for (let i=0;i<this.N;i++){ s += this.vx[i]*this.vx[i] + this.vy[i]*this.vy[i]; }
+    return this.m * s / (2 * this.N * this.kB);
+  }
+  vcm(){
+    let sx=0, sy=0;
+    for (let i=0;i<this.N;i++){ sx += this.vx[i]; sy += this.vy[i]; }
+    return {x:sx/this.N, y:sy/this.N, mag: Math.hypot(sx/this.N, sy/this.N)};
+  }
+  energy(){
+    let e=0;
+    for (let i=0;i<this.N;i++){ e += 0.5*this.m*(this.vx[i]*this.vx[i] + this.vy[i]*this.vy[i]); }
+    return e;
+  }
+  heatFractionRecent(windowSec=2){
+    const now = performance.now()/1000; 
+    const cutoff = now - windowSec;
+    while(this.heatHitsWindow.length && this.heatHitsWindow[0] < cutoff){ this.heatHitsWindow.shift(); }
+    const frac = Math.min(1, this.heatHitsWindow.length / (this.N * windowSec * 0.3));
+    return frac;
+  }
+}
+
+// ========================= Visualização =========================
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+let W=0, H=0, scaleX=1, scaleY=1;
+let containerTop=0, containerH=0, heatThickness=0, simAreaBottom=0;
+let containerLeft=0, containerRight=0;
+
+const inWidthFrac = document.getElementById('inWidthFrac');
+const inHeightFrac = document.getElementById('inHeightFrac');
+
+function doResize(){
+  // Usa o tamanho real renderizado do contêiner
+  const dpr = Math.max(1, window.devicePixelRatio || 1);
+  const rect = canvas.parentElement.getBoundingClientRect();
+  // Limita resolução em dispositivos com DPR alto para evitar gasto excessivo de GPU/CPU
+  const safeDpr = Math.min(dpr, 2);
+  canvas.width = Math.floor(rect.width * safeDpr);
+  canvas.height = Math.floor(rect.height * safeDpr);
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(safeDpr, 0, 0, safeDpr, 0, 0); // mantém coordenadas CSS
+
+  W = rect.width; H = rect.height;
+  const widthFrac = Math.min(1, Math.max(0.2, parseFloat(inWidthFrac.value) || 0.9));
+  const heightFrac = Math.min(0.9, Math.max(0.2, parseFloat(inHeightFrac.value) || 0.7));
+
+  containerTop = Math.round(H * 0.06);
+  containerH = Math.max(120, Math.round(H * heightFrac));
+  heatThickness = Math.max(24, Math.round(H * 0.06));
+  simAreaBottom = containerTop + containerH;
+
+  const containerW = Math.round(W * widthFrac);
+  containerLeft = Math.round((W - containerW)/2);
+  containerRight = containerLeft + containerW;
+  scaleX = containerW;
+  scaleY = containerH;
+}
+
+let resizeRaf = 0;
+function requestResize(){
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(()=>{
+    resizeRaf = 0;
+    doResize();
+  });
+}
+
+// Observa tamanho real do container para responsividade perfeita
+const ro = new ResizeObserver(()=> requestResize());
+ro.observe(document.querySelector('.simwrap'));
+
+window.addEventListener('resize', requestResize, {passive:true});
+window.addEventListener('orientationchange', requestResize);
+inWidthFrac.addEventListener('input', requestResize);
+inHeightFrac.addEventListener('input', requestResize);
+
+function drawContainer(){
+  ctx.save();
+  const grad = ctx.createLinearGradient(containerLeft, simAreaBottom, containerLeft, simAreaBottom + heatThickness);
+  grad.addColorStop(0, '#2a1200');
+  grad.addColorStop(1, '#ff6a00');
+  ctx.fillStyle = grad;
+  ctx.fillRect(containerLeft, simAreaBottom, containerRight - containerLeft, heatThickness);
+
+  ctx.strokeStyle = '#3a4a8a';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(containerLeft, containerTop); ctx.lineTo(containerRight, containerTop);
+  ctx.moveTo(containerLeft, containerTop); ctx.lineTo(containerLeft, simAreaBottom);
+  ctx.moveTo(containerRight, containerTop); ctx.lineTo(containerRight, simAreaBottom);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawParticles(sys){
+  const N=sys.N; const r = Math.max(1.8, Math.min(5, 2.4 + Math.log10(Math.max(10,N))-1));
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i=0;i<N;i++){
+    const x = containerLeft + sys.x[i]*scaleX;
+    const y = containerTop + containerH - sys.y[i]*scaleY;
+    const v2 = sys.vx[i]*sys.vx[i] + sys.vy[i]*sys.vy[i];
+    const heat = Math.min(1, v2 / (6*sys.kB*sys.Tsrc/sys.m));
+    const hue = 220 - 160*heat;
+    ctx.fillStyle = `hsla(${hue}, 90%, 60%, 0.9)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function updateLegend(sys){
+  const el = document.getElementById('legend');
+  const vcm = sys.vcm();
+  const tef = sys.temperatureEffective();
+  el.innerHTML = `t = <b>${sys.time.toFixed(2)} s</b><br>
+  N = <b>${sys.N}</b> | m = <b>${sys.m}</b> | k<sub>B</sub> = <b>${sys.kB}</b><br>
+  T<sub>fonte</sub> = <b>${formatTemperature(sys.Tsrc, inTempUnit.value)}</b> | T<sub>ef</sub> ≈ <b>${formatTemperature(tef, inTempUnit.value)}</b><br>
+  |V<sub>CM</sub>| ≈ <b>${formatVelocity(vcm.mag, inVelUnit.value)}</b>`;
+}
+
+// ========================= Gráficos (Chart.js) =========================
+const chartOptsBase = {
+  animation:false,
+  responsive:true,
+  maintainAspectRatio:false, // permite que o canvas do gráfico se adapte à altura definida em CSS
+  plugins:{legend:{labels:{color:'#e8eefc'}}},
+  scales:{ 
+    x:{ title:{display:true,text:'Tempo (s)', color:'#aab6de'}, ticks:{color:'#aab6de'} }, 
+    y:{ title:{display:true,text:'', color:'#aab6de'}, ticks:{color:'#aab6de'} } 
+  }
+};
+
+const tempCtx = document.getElementById('chartTemp');
+const vcmCtx = document.getElementById('chartVcm');
+const histCtx = document.getElementById('chartHist');
+
+const chartTemp = new Chart(tempCtx, {
+  type: 'line',
+  data: { labels: [], datasets: [{ label:'Tef (unidades)', data: [], tension:.2, borderColor:'#7aa2ff', backgroundColor:'rgba(122,162,255,0.08)'}] },
+  options: JSON.parse(JSON.stringify(chartOptsBase))
+});
+const chartVcm = new Chart(vcmCtx, {
+  type: 'line',
+  data: { labels: [], datasets: [{ label:'|V_{CM}|', data: [], tension:.2, borderColor:'#ffb703', backgroundColor:'rgba(255,183,3,0.08)'}] },
+  options: JSON.parse(JSON.stringify(chartOptsBase))
+});
+const chartHist = new Chart(histCtx, {
+  type: 'bar',
+  data: { labels: [], datasets: [{ label:'Contagem por bin de |v|', data: [], backgroundColor:'#2ecc71'}] },
+  options: JSON.parse(JSON.stringify(chartOptsBase))
+});
+
+function updateCharts(sys, nowSec){
+  if (!updateCharts.last || nowSec - updateCharts.last > 0.12){
+    updateCharts.last = nowSec;
+    const t = sys.time.toFixed(1);
+    const tef = sys.temperatureEffective();
+    const vcmMag = sys.vcm().mag;
+
+    const maxPoints = 240;
+    function push(sl, v){ sl.push(v); if (sl.length>maxPoints) sl.shift(); }
+
+    push(chartTemp.data.labels, t);
+    push(chartTemp.data.datasets[0].data, tef);
+    chartTemp.update('none');
+
+    push(chartVcm.data.labels, t);
+    push(chartVcm.data.datasets[0].data, vcmMag);
+    chartVcm.update('none');
+
+    const bins = 24, counts = new Array(bins).fill(0);
+    let vmax=0; for (let i=0;i<sys.N;i++){ const v = Math.hypot(sys.vx[i], sys.vy[i]); if (v>vmax) vmax=v; }
+    const step = (vmax||1)/bins;
+    for (let i=0;i<sys.N;i++){
+      const v = Math.hypot(sys.vx[i], sys.vy[i]);
+      const k = Math.min(bins-1, Math.floor(v/step)); counts[k]++;
+    }
+    chartHist.data.labels = Array.from({length:bins}, (_,i)=> formatVelocity(i*step, inVelUnit.value));
+    chartHist.data.datasets[0].data = counts;
+    chartHist.update('none');
+  }
+}
+
+// ========================= UI e Loop =========================
+const inN = document.getElementById('inN');
+const inM = document.getElementById('inM');
+const inKB = document.getElementById('inKB');
+const inT0 = document.getElementById('inT0');
+const inTsrc = document.getElementById('inTsrc');
+const inDt = document.getElementById('inDt');
+const inSpeed = document.getElementById('inSpeed');
+const outTeff = document.getElementById('outTeff');
+const outVcm = document.getElementById('outVcm');
+const outE = document.getElementById('outE');
+const barFPS = document.getElementById('barFPS');
+const barHeat = document.getElementById('barHeat');
+const inTempUnit = document.getElementById('inTempUnit');
+const inVelUnit = document.getElementById('inVelUnit');
+const inTempScale = document.getElementById('inTempScale');
+const inAcc = document.getElementById('inAcc');
+const inAccVal = document.getElementById('inAccVal');
+
+// Mantém o valor numérico ao lado do slider em sincronia
+if (inAcc && inAccVal){
+  inAccVal.value = parseFloat(inAcc.value).toFixed(2);
+  inAcc.addEventListener('input', ()=>{ inAccVal.value = parseFloat(inAcc.value).toFixed(2); }, {passive:true});
+}
+
+let sys = null;
+let running = false;
+let lastFrame = 0;
+let fpsAvg = 0;
+
+function makeSystem(){
+  sys = new Gas2D({
+    N: +inN.value, m: +inM.value, kB: +inKB.value, T0: +inT0.value,
+    Tsrc: +inTsrc.value, dt: +inDt.value, Lx:1, Ly:1
+  });
+}
+
+function reset(){ 
+  makeSystem(); 
+  chartTemp.data.labels=[]; chartTemp.data.datasets[0].data=[]; chartTemp.update(); 
+  chartVcm.data.labels=[]; chartVcm.data.datasets[0].data=[]; chartVcm.update(); 
+  requestResize();
+}
+
+// --- Units conversion and formatting ---
+function formatTemperature(valAdim, unit){
+  if (unit === 'adim') return valAdim.toFixed(4) + ' u.a.';
+  if (unit === 'K') {
+    const scale = parseFloat(inTempScale.value) || 1.0;
+    const K = valAdim * scale;
+    return K.toFixed(3) + ' K';
+  }
+  if (unit === 'C') { 
+    const scale = parseFloat(inTempScale.value) || 1.0; 
+    const C = valAdim * scale - 273.15; 
+    return C.toFixed(2) + ' °C'; 
+  }
+  return valAdim.toFixed(4);
+}
+function formatVelocity(vAdim, unit){
+  if (unit === 'adim') return vAdim.toExponential(3) + ' u.a.';
+  if (unit === 'mps') return vAdim.toFixed(3) + ' m/s';
+  if (unit === 'cmps') return (vAdim*100).toFixed(2) + ' cm/s';
+  return vAdim.toExponential(3);
+}
+function updateChartUnitLabels(){
+  const tUnit = inTempUnit.value === 'adim' ? 'u.a.' : (inTempUnit.value === 'K' ? 'K' : '°C');
+  const vUnit = inVelUnit.value === 'adim' ? 'u.a.' : (inVelUnit.value === 'mps' ? 'm/s' : 'cm/s');
+  chartTemp.options.scales.y.title.text = 'Temperatura efetiva T_{ef} ('+tUnit+')';
+  chartTemp.update('none');
+  chartVcm.options.scales.y.title.text = '|V_{CM}| ('+vUnit+')';
+  chartVcm.update('none');
+  chartHist.options.scales.x.title.text = 'Velocidade |v| ('+vUnit+')';
+  chartHist.update('none');
+}
+inTempUnit.addEventListener('change', updateChartUnitLabels);
+inVelUnit.addEventListener('change', updateChartUnitLabels);
+
+// Loop de animação
+function tick(ts){
+  if (!running){ requestAnimationFrame(tick); return; }
+  if (!lastFrame) lastFrame = ts;
+  const dtReal = (ts - lastFrame)/1000;
+  lastFrame = ts;
+  const speed = +inSpeed.value;
+
+  const stepTarget = Math.min(0.02, sys.dt * speed);
+  let acc = dtReal * speed;
+  while (acc > 0){
+    const h = Math.min(stepTarget, acc);
+    sys.step(h);
+    acc -= h;
+  }
+
+  // FPS gauge
+  const fps = 1/(dtReal||1/60);
+  fpsAvg = fpsAvg ? fpsAvg*0.9 + fps*0.1 : fps;
+  barFPS.style.width = Math.min(100, (fpsAvg/90)*100) + '%';
+
+  // Render
+  ctx.clearRect(0,0,W,H);
+  drawContainer();
+  drawParticles(sys);
+  updateLegend(sys);
+
+  // Medidas
+  const tef = sys.temperatureEffective();
+  const vcm = sys.vcm();
+  const E = sys.energy();
+  outTeff.value = formatTemperature(tef, inTempUnit.value);
+  outVcm.value = formatVelocity(vcm.mag, inVelUnit.value);
+  outE.value = E.toExponential(3) + ' (u.a.)';
+
+  // Heat fraction progress bar
+  const frac = sys.heatFractionRecent(2);
+  barHeat.style.width = (100*frac).toFixed(1)+'%';
+
+  updateCharts(sys, ts/1000);
+
+  requestAnimationFrame(tick);
+}
+
+// Botões
+const btnStart = document.getElementById('btnStart');
+const btnPause = document.getElementById('btnPause');
+const btnReset = document.getElementById('btnReset');
+const btnRandomize = document.getElementById('btnRandomize');
+
+btnStart.onclick = ()=>{ running = true; requestAnimationFrame(tick); };
+btnPause.onclick = ()=>{ running = false; lastFrame = 0; };
+btnReset.onclick = ()=>{ running = false; lastFrame = 0; reset(); };
+btnRandomize.onclick = ()=>{ sys.resetVelocitiesMB(+inTsrc.value); };
+
+// Teclas
+window.addEventListener('keydown', (e)=>{
+  if (e.code === 'Space'){ e.preventDefault(); running = !running; if (running) requestAnimationFrame(tick); else lastFrame=0; }
+  if (e.key.toLowerCase() === 'r'){ reset(); }
+  if (e.key.toLowerCase() === 'h'){ sys.resetVelocitiesMB(+inTsrc.value); }
+}, {passive:false});
+
+// Inicialização
+reset();
+updateChartUnitLabels();
+
+// Collapsible handlers
+function makeCollapsibles(){
+  document.querySelectorAll('.collapsible').forEach(c=>{
+    const title = c.querySelector('.title');
+    title.addEventListener('click', ()=>{
+      c.classList.toggle('open');
+      title.textContent = c.classList.contains('open') ? 'Fechar explicação ↑' : 'Ver construção matemática ↓';
+    }, {passive:true});
+  });
+}
+makeCollapsibles();
+</script>
+</body>
+</html>
